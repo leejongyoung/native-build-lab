@@ -1,0 +1,76 @@
+name: GTIN checks
+run-name: GTIN ${{ inputs.revision }}
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Full commit SHA of the public koreannet-gtincode main branch
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: gtin-${{ inputs.revision }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: windows-2025, platform: windows-x64}
+          - {runner: ubuntu-24.04, platform: linux-x64}
+    env:
+      REVISION: ${{ inputs.revision }}
+      PYTHONUTF8: '1'
+      PLATFORM: ${{ matrix.platform }}
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify public main
+        shell: bash
+        run: |
+          set -eu
+          [[ "$REVISION" =~ ^[a-f0-9]{40}$ ]]
+          git clone --depth 1 --branch main --no-tags https://github.com/leejongyoung/koreannet-gtincode.git project
+          test "$(git -C project rev-parse HEAD)" = "$REVISION"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+      - name: Virtual display
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-tk xvfb xauth fonts-noto-cjk
+      - name: Build and install wheel
+        shell: bash
+        run: |
+          python -m pip wheel --no-deps ./project -w out
+          python -m pip install out/*.whl pytest pyinstaller
+      - name: Project tests
+        working-directory: project
+        run: python -m pytest --junitxml=../out/tests.xml
+      - name: Build CLI and GUI
+        working-directory: project
+        shell: bash
+        run: |
+          icon=()
+          if [[ "$RUNNER_OS" == Windows ]]; then icon=(--icon assets/icon.ico); fi
+          python -m PyInstaller --onefile --name koreannet-gtin "${icon[@]}" packaging/cli_entry.py
+          python -m PyInstaller --onefile --windowed --name koreannet-gtin-gui "${icon[@]}" packaging/gui_entry.py
+      - name: Exercise CLI and GUI
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then xvfb-run -a python gtin_check.py; else python gtin_check.py; fi
+      - name: Save tested artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gtin-${{ matrix.platform }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 3

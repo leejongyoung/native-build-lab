@@ -18,3 +18,7 @@ cmake --install build --prefix dist
 ```
 
 The Linux binaries require matching Qt 6 shared libraries. The Windows binaries require the matching MSVC runtime. For another public project, adapt the target names and installed-program checks in your own repository.
+
+## Public project checks
+
+The separate GTIN checks workflow accepts only the current public main SHA of [koreannet-gtincode](https://github.com/leejongyoung/koreannet-gtincode). Both jobs verify the SHA before building the wheel and standalone CLI and GUI. They run pytest, check valid and invalid CLI input, exercise invalid input in the installed Tk GUI and check that the packaged GUI process stays alive for eight seconds. This last check does not verify the packaged window visually. No release or deployment runs. Artifacts and test reports are public for three days.
