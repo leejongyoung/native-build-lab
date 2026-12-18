@@ -1,0 +1,91 @@
+name: SpamHell checks
+run-name: SpamHell ${{ inputs.revision }}
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Full commit SHA of the public SpamHell main branch
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: spamhell-${{ inputs.revision }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: windows-2025, platform: windows-x64}
+          - {runner: ubuntu-24.04, platform: linux-x64}
+    env:
+      REVISION: ${{ inputs.revision }}
+      PYTHONUTF8: '1'
+      PLATFORM: ${{ matrix.platform }}
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify public main
+        shell: bash
+        run: |
+          set -eu
+          [[ "$REVISION" =~ ^[a-f0-9]{40}$ ]]
+          git -c core.autocrlf=false clone --depth 1 --branch main --no-tags https://github.com/leejongyoung/SpamHell.git project
+          test "$(git -C project rev-parse HEAD)" = "$REVISION"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Build workspaces
+        working-directory: project
+        shell: bash
+        run: |
+          for dir in packages/*; do
+            diff -q LICENSE "$dir/LICENSE"
+            diff -q NOTICE "$dir/NOTICE"
+          done
+          diff -q assets/logo.svg apps/web/public/logo.svg
+          diff -q assets/icon.svg apps/web/public/favicon/favicon.svg
+          mkdir ../out
+          npm ci
+          npm run typecheck
+          npm run build
+          node scripts/gen-python-data.mjs --check
+      - name: Project tests
+        working-directory: project
+        run: npm test -- --reporter=junit --outputFile=../out/node.xml
+      - name: Package npm
+        working-directory: project
+        shell: bash
+        run: |
+          for pkg in spamhell spamhell-cli spamhell-mcp; do
+            npm pack --ignore-scripts -w "$pkg" --pack-destination "$(node -p "require('path').resolve('../out')")"
+          done
+      - name: Python build and tests
+        working-directory: project/packages/python
+        shell: bash
+        run: |
+          python -m pip install build twine pytest
+          python -m build --outdir ../../../out
+          python -m twine check ../../../out/*.whl ../../../out/*.tar.gz
+          python -m pip install ../../../out/*.whl
+          python -m pytest -q --junitxml=../../../out/python.xml
+      - name: Check CLI parity and web output
+        run: python spamhell_check.py
+      - name: Save tested artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: spamhell-${{ matrix.platform }}-${{ github.run_attempt }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 3

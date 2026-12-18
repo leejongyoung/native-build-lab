@@ -22,3 +22,8 @@ The Linux binaries require matching Qt 6 shared libraries. The Windows binaries 
 ## Public project checks
 
 The separate GTIN checks workflow accepts only the current public main SHA of [koreannet-gtincode](https://github.com/leejongyoung/koreannet-gtincode). Both jobs verify the SHA before building the wheel and standalone CLI and GUI. They run pytest, check valid and invalid CLI input, exercise invalid input in the installed Tk GUI and check that the packaged GUI process stays alive for eight seconds. This last check does not verify the packaged window visually. No release or deployment runs. Artifacts and test reports are public for three days.
+
+## SpamHell
+Dispatch spamhell.yml with the full current public leejongyoung/SpamHell main SHA.
+Windows and Linux x64 check Node 22 and Python 3.13, compare a seeded CLI case,
+and keep npm, Python, web and test artifacts for three days. No publishing or Pages deployment.
